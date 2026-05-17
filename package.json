@@ -1,6 +1,6 @@
 {
   "name": "youtube-playlist-fixer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Chrome extension to prevent AI suggestions from hijacking YouTube playlist playback order",
   "private": true,
   "scripts": {

@@ -277,8 +277,6 @@
       // Video IS in the playlist — update our index tracking
       playlistState.currentIndex = actualIndex;
     }
-
-    lastKnownVideoId = params.videoId;
   }
 
   // ── End-of-Video Handler ───────────────────────────────────────────────
