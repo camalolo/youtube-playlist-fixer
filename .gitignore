@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.crx
+web-ext-artifacts/
+.playwright-mcp/
+.krush.json
