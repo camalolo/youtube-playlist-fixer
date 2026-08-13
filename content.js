@@ -20,6 +20,7 @@
   let enabled = true;
   let lastRedirectTime = 0;
   let endOfVideoHandled = false;
+  let pendingNextVideo = null;
   let indicatorEl = null;
 
   const playlistState = {
@@ -97,7 +98,7 @@
     if (!panel) return false;
 
     // Try to get playlist title
-    const titleEl = panel.querySelector('#playlist-title');
+    const titleEl = panel.querySelector('#playlist-title, .byline-title');
     if (titleEl) {
       playlistState.playlistTitle = titleEl.textContent.trim();
     }
@@ -183,18 +184,18 @@
     if (!player) return;
 
     try {
-      // Method 1: setAutonav
-      if (typeof player.setAutonav === 'function') {
-        player.setAutonav(false);
-      }
-      // Method 2: setAutonavState
-      if (typeof player.setAutonavState === 'function') {
-        player.setAutonavState(false);
-      }
-      // Method 3: Manipulate the autonav button via DOM
+      // Method 1: Click the autonav toggle (most reliable — API methods are silent no-ops)
       const autonavToggle = document.querySelector('.ytp-autonav-toggle-button');
       if (autonavToggle && autonavToggle.getAttribute('aria-checked') === 'true') {
         autonavToggle.click();
+      }
+      // Method 2: setAutonav API (may be silently ignored by YouTube)
+      if (typeof player.setAutonav === 'function') {
+        player.setAutonav(false);
+      }
+      // Method 3: setAutonavState API (may be silently ignored by YouTube)
+      if (typeof player.setAutonavState === 'function') {
+        player.setAutonavState(false);
       }
     } catch (e) {
       // Silently ignore
@@ -229,10 +230,6 @@
       videoId: playlistState.videoIds[playlistState.currentIndex + 1],
       index: playlistState.currentIndex + 1,
     };
-  }
-
-  function isVideoInPlaylist(videoId) {
-    return playlistState.videoIds.includes(videoId);
   }
 
   /**
@@ -293,34 +290,24 @@
 
       if (duration > 0 && (duration - currentTime) < CONFIG.VIDEO_END_THRESHOLD_S) {
         endOfVideoHandled = true;
-        log('Video ending soon. Ensuring next video follows playlist order.');
+        log('Video ending soon. Preparing next playlist video.');
 
-        // Use the player API to queue the next playlist video
         const next = getNextPlaylistVideo();
         if (next) {
-          // Try using player API first
-          if (typeof player.setPlaylist === 'function') {
-            try {
-              player.setPlaylist(playlistState.videoIds, next.index);
-            } catch (e) {
-              // Fall through to direct navigation
-            }
-          }
-
-          // Also disable autonav one more time right before the switch
+          pendingNextVideo = next;
           disableAutonav();
 
-          // Set a safety timeout: if after 5 seconds we haven't moved to the
-          // correct next video, force-navigate.
+          // Safety timeout: if we haven't navigated to the expected next video
+          // shortly after it should have ended, force-navigate.
           const expectedVideoId = next.videoId;
           setTimeout(() => {
             const currentParams = getUrlParams();
-            if (currentParams.videoId !== expectedVideoId && isVideoInPlaylist(currentParams.videoId) === false) {
-              warn('Post-video navigation went to wrong video. Correcting.');
+            if (currentParams.videoId !== expectedVideoId) {
+              warn('Video ended without advancing to next playlist item. Redirecting.');
               lastRedirectTime = 0; // Allow redirect immediately
               window.location.href = buildPlaylistUrl(expectedVideoId, next.index);
             }
-          }, 5000);
+          }, CONFIG.VIDEO_END_THRESHOLD_S * 1000 + 1000);
         }
       }
     } catch (e) {
@@ -342,8 +329,14 @@
         if (state === 1) { // Playing
           handleVideoEnd();
         } else if (state === 0) { // Ended
-          // Reset for next video
+          // Navigate to next playlist video immediately
+          if (pendingNextVideo) {
+            log('Video ended. Navigating to next playlist video:', pendingNextVideo.videoId);
+            lastRedirectTime = 0;
+            window.location.href = buildPlaylistUrl(pendingNextVideo.videoId, pendingNextVideo.index);
+          }
           endOfVideoHandled = false;
+          pendingNextVideo = null;
         }
       } catch (e) {
         // Ignore
@@ -449,6 +442,7 @@
 
     // Reset end-of-video tracking on navigation
     endOfVideoHandled = false;
+    pendingNextVideo = null;
 
     const params = getUrlParams();
 
